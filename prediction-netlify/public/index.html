@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prédire le mot suivant</title>
+<meta name="claude:search" content="Démonstration pédagogique en français qui montre comment un modèle de langage prédit le mot suivant d'une phrase. On tape un début de phrase, Claude estime les dix mots suivants les plus probables avec leur pourcentage, et un clic sur un mot l'ajoute puis relance la prédiction. Très gros caractères et barres de probabilité animées, pensé pour le vidéoprojecteur.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calme, clair, lisible au fond d'un amphi ; peu d'éléments, énormes.
+   IDEA: le tableau noir de l'enseignant + la couche de sortie d'un modèle (une distribution de probabilités).
+   PICTURE: la phrase géante qui s'allonge, et sous elle les barres de probabilité qui se remplissent.
+   COLOUR and TYPE: blanc et encre noire, un seul bleu outremer pour ce que le modèle propose ; Space Grotesk + Inter.
+   LAYOUT: phrase pleine largeur en haut ; dessous, candidats à gauche, encadré « le principe » à droite. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0d0e18);--ink:light-dark(#111114,#f3f3f7);--soft:light-dark(#4a4a55,#b9bac8);
+  --acc:light-dark(#1d2bd8,#9aa4ff);--card:light-dark(#f2f3fb,#181a2b);--track:light-dark(#dfe1ee,#2a2d45);
+  --line:light-dark(#d4d6e4,#33364f);--err:light-dark(#a3141c,#ff8b8b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,48px) max(4vw,16px)}
+.wrap{max-width:1500px;margin:0 auto}
+h1{font:700 clamp(28px,3vw,44px)/1.05 "Space Grotesk",Inter,sans-serif;margin:0;text-wrap:balance}
+header.band{padding-bottom:0}
+.lbl{font-size:18px;font-weight:600;color:var(--soft);margin:0 0 10px}
+.phrase{font:700 clamp(36px,5vw,76px)/1.15 "Space Grotesk",Inter,sans-serif;margin:0 0 22px;overflow-wrap:anywhere;letter-spacing:-.01em}
+.phrase .add{color:var(--acc);text-decoration:underline;text-decoration-thickness:.07em;text-underline-offset:.14em}
+.phrase .new{animation:pop .5s ease-out}
+.caret{display:inline-block;width:.08em;height:.9em;margin-left:.12em;vertical-align:-.08em;background:var(--acc);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+@keyframes pop{from{opacity:0;transform:translateY(.2em)}to{opacity:1;transform:none}}
+#zone{border-bottom:3px solid var(--ink);padding-bottom:22px}
+textarea{width:100%;font:700 clamp(28px,3.6vw,52px)/1.2 "Space Grotesk",Inter,sans-serif;color:var(--ink);background:var(--card);border:3px solid var(--ink);border-radius:12px;padding:14px 18px;resize:vertical}
+textarea:focus-visible,button:focus-visible{outline:4px solid var(--acc);outline-offset:3px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:14px}
+button{font:600 20px/1.2 Inter,sans-serif;min-height:52px;padding:10px 22px;border-radius:10px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover:not(:disabled){background:var(--card)}
+button:disabled{opacity:.35;cursor:default}
+.main{background:var(--acc);border-color:var(--acc);color:var(--bg);font-size:24px;padding:12px 34px}
+.main:hover:not(:disabled){background:var(--acc);filter:brightness(1.12)}
+.hint{color:var(--err);font-weight:600;margin:0}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);gap:clamp(20px,3vw,48px);margin-top:26px}
+@media(max-width:1000px){.grid{grid-template-columns:minmax(0,1fr)}}
+.top3{display:grid;gap:14px}
+.cand{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:4px 20px;width:100%;text-align:left;background:var(--card);border:3px solid transparent;border-radius:14px;padding:14px 20px 16px}
+.cand:hover:not(:disabled){border-color:var(--acc);background:var(--card)}
+.cand .w{font:700 clamp(34px,4vw,60px)/1.1 "Space Grotesk",Inter,sans-serif}
+.cand .pc{font:700 clamp(30px,3.4vw,52px)/1.1 "Space Grotesk",Inter,sans-serif;color:var(--acc);white-space:nowrap;font-variant-numeric:tabular-nums}
+.bar{grid-column:1/-1;height:22px;border-radius:11px;background:var(--track);overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:0;border-radius:inherit;background:var(--acc);transition:width 1.1s cubic-bezier(.2,.7,.2,1)}
+.on .bar i{width:calc(var(--p) * 1%)}
+.rest{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:18px}
+.cand .w{overflow-wrap:break-word}
+.cand.s{grid-template-columns:minmax(0,1fr);padding:10px 14px 12px;border-width:2px}
+.cand.s .w{font-size:28px}
+.cand.s .pc{font-size:22px;color:var(--soft)}
+.cand.s .bar{height:8px;margin-top:6px}
+.cand.s .bar i{background:var(--soft)}
+.autres{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;margin-top:18px;font-size:22px;color:var(--soft)}
+.autres b{font:700 28px/1 "Space Grotesk",Inter,sans-serif;color:var(--ink)}
+.note{font-size:15px;color:var(--soft);margin:22px 0 0;border-top:1px solid var(--line);padding-top:10px}
+.peda{background:var(--card);border-left:6px solid var(--acc);border-radius:12px;padding:22px 24px;align-self:start}
+.peda h2{font:700 28px/1.1 "Space Grotesk",Inter,sans-serif;margin:0 0 12px}
+.peda ol{margin:0;padding-left:1.2em;display:grid;gap:10px}
+.peda p{margin:14px 0 0;font-weight:600}
+.wait{display:grid;gap:14px}
+.wait div{height:96px;border-radius:14px;background:var(--card);animation:pulse 1.2s ease-in-out infinite}
+.wait div:nth-child(2){animation-delay:.15s}.wait div:nth-child(3){animation-delay:.3s}
+@keyframes pulse{50%{opacity:.45}}
+.msg{font-size:24px;margin:0 0 16px}
+.box-err{border:3px solid var(--err);border-radius:14px;padding:20px 22px}
+.box-err .msg{color:var(--err);font-weight:600}
+.code{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+.code input{font:600 20px/1.2 Inter,sans-serif;min-height:52px;padding:10px 14px;border:2px solid var(--ink);border-radius:10px;background:var(--bg);color:var(--ink);width:min(100%,260px)}
+.code input:focus-visible{outline:4px solid var(--acc);outline-offset:3px}
+.empty{font-size:24px;color:var(--soft);background:var(--card);border-radius:14px;padding:26px}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(max-width:600px){body{font-size:18px}.rest{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
+</style>
+</head>
+<body>
+<header class="band wrap"><h1>Comment une IA écrit&nbsp;: un mot à la fois</h1></header>
+<main class="band wrap">
+  <section id="zone">
+    <form id="edit" novalidate>
+      <label for="saisie" class="lbl">Phrase de départ</label>
+      <textarea id="saisie" rows="2" spellcheck="false">Je suis un chat et je</textarea>
+      <div class="code" id="code-zone" hidden><label for="code">Code d'accès de la classe</label><input id="code" type="password" autocomplete="off"></div>
+      <div class="row"><button type="submit" class="main">Prédire</button><p class="hint" id="hint" hidden></p></div>
+    </form>
+    <div id="vue" hidden>
+      <p class="lbl">Le texte</p>
+      <p class="phrase" id="phrase" aria-live="polite"></p>
+      <div class="row">
+        <button id="b-undo" type="button">Annuler le dernier mot</button>
+        <button id="b-reset" type="button">Recommencer</button>
+        <button id="b-edit" type="button">Modifier la phrase</button>
+      </div>
+    </div>
+  </section>
+  <div class="grid">
+    <section>
+      <div id="res" aria-live="polite"><p class="empty">Cliquez sur «&nbsp;Prédire&nbsp;»&nbsp;: le modèle va calculer quels mots ont le plus de chances de continuer la phrase.</p></div>
+      <p class="note">Les pourcentages sont des estimations données par Claude pour cette démonstration&nbsp;: ce ne sont pas les probabilités internes exactes du modèle.</p>
+    </section>
+    <aside class="peda">
+      <h2>Le principe</h2>
+      <ol>
+        <li>Le modèle lit <strong>tout</strong> le texte déjà écrit.</li>
+        <li>Pour chaque mot possible, il calcule une <strong>probabilité</strong> d'apparaître juste après.</li>
+        <li>Un mot est choisi et ajouté au texte… puis le calcul <strong>recommence</strong>.</li>
+      </ol>
+      <p>Le modèle ne «&nbsp;sait&nbsp;» pas la suite&nbsp;: il prédit, un seul mot à la fois, à partir du contexte.</p>
+    </aside>
+  </div>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const form = $('edit'), saisie = $('saisie'), vue = $('vue'), phraseEl = $('phrase'), res = $('res');
+const bUndo = $('b-undo'), bReset = $('b-reset'), bEdit = $('b-edit'), hint = $('hint');
+const codeZone = $('code-zone'), codeIn = $('code');
+let code = '';
+try { code = localStorage.getItem('code-acces') || ''; } catch {}
+const garderCode = c => { code = c; try { localStorage.setItem('code-acces', c); } catch {} };
+codeZone.hidden = !!code;
+
+let start = '', base = '', toks = [], ctl = null, current = null;
+const memo = new Map();
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = n => n.toLocaleString('fr-FR', {maximumFractionDigits: 1}) + ' %';
+const sep = t => /^[.,…]$/.test(t) ? '' : /^[!?;:]$/.test(t) ? ' ' : ' ';
+const fullText = () => toks.reduce((s, t) => s + sep(t) + t, base);
+
+function renderPhrase(fresh) {
+  let h = esc(base);
+  toks.forEach((t, i) => {
+    const cls = 'add' + (fresh && i === toks.length - 1 ? ' new' : '');
+    h += esc(sep(t)) + '<span class="' + cls + '">' + esc(t) + '</span>';
+  });
+  phraseEl.innerHTML = h + '<span class="caret" aria-hidden="true"></span>';
+  bUndo.disabled = !toks.length && !/\s/.test(base);
+  bReset.disabled = !toks.length && base === start;
+}
+
+function fail(detail) { const e = new Error(detail); e.code = 'format'; return e; }
+
+function lire(texte) {
+  const s = String(texte || '').replace(/```(?:json)?/gi, '');
+  const a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if (a < 0 || b < a) throw fail('aucun JSON trouvé');
+  let o;
+  try { o = JSON.parse(s.slice(a, b + 1)); } catch { throw fail('JSON illisible'); }
+  const arr = Array.isArray(o) ? o : o && (o.candidats || o.mots);
+  if (!Array.isArray(arr)) throw fail('liste « candidats » absente');
+  const vus = new Set(), list = [];
+  for (const x of arr) {
+    let w = String(x && x.mot != null ? x.mot : '').trim();
+    if (/[\p{L}\p{N}]/u.test(w)) w = w.replace(/[.,!?;:…]+$/u, '');
+    const p = Number(String(x && x.pourcentage).replace(',', '.'));
+    if (!w || /\s/.test(w) || w.length > 30 || !(p > 0 && p <= 100)) continue;
+    const k = w.toLowerCase();
+    if (vus.has(k)) continue;
+    vus.add(k); list.push({mot: w, p});
+  }
+  if (list.length < 10) throw fail(list.length + ' mot(s) valide(s) au lieu de 10');
+  list.sort((m, n) => n.p - m.p);
+  const dix = list.slice(0, 10);
+  let somme = dix.reduce((t, m) => t + m.p, 0);
+  if (somme > 100) { dix.forEach(m => m.p = m.p * 100 / somme); somme = 100; }
+  dix.forEach(m => m.p = Math.round(m.p * 10) / 10);
+  somme = dix.reduce((t, m) => t + m.p, 0);
+  return {list: dix, autres: Math.max(0, Math.round((100 - somme) * 10) / 10)};
+}
+
+function bouton(m, i, cls) {
+  return `<button type="button" class="cand ${cls}" data-i="${i}" aria-label="Ajouter ${esc(m.mot)}, ${esc(pct(m.p))}">
+    <span class="w">${esc(m.mot)}</span><span class="pc">${esc(pct(m.p))}</span>
+    <span class="bar"><i style="--p:${Number(m.p)}"></i></span></button>`;
+}
+
+function afficher(r) {
+  current = r;
+  res.innerHTML = `<p class="lbl">Les mots suivants les plus probables — cliquez sur un mot pour l'ajouter</p>
+    <div class="top3">${r.list.slice(0, 3).map((m, i) => bouton(m, i, 'b')).join('')}</div>
+    <div class="rest">${r.list.slice(3).map((m, i) => bouton(m, i + 3, 's')).join('')}</div>
+    <p class="autres">Tous les autres mots possibles réunis&nbsp;: <b>${esc(pct(r.autres))}</b></p>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => res.classList.add('on')));
+}
+
+function attente() {
+  current = null; res.classList.remove('on');
+  res.innerHTML = `<p class="msg">Le modèle calcule une probabilité pour chaque mot possible…</p>
+    <div class="wait"><div></div><div></div><div></div></div>`;
+}
+
+function erreur(e) {
+  current = null;
+  let m;
+  if (e && e.code === 'code') {
+    res.innerHTML = `<div class="box-err"><p class="msg">${esc(e.message)}</p>
+      <div class="code"><label for="code2">Code d'accès</label><input id="code2" type="password" autocomplete="off">
+      <button type="button" class="main" id="b-code">Valider</button></div></div>`;
+    $('code2').focus();
+    return;
+  }
+  if (e && e.code === 'serveur') m = e.message;
+  else if (e && e.code === 'rate_limited') m = "Trop de demandes en peu de temps. Patientez quelques secondes, puis réessayez.";
+  else if (e && e.code === 'format') m = "La réponse de Claude n'était pas au bon format (" + e.message + ").";
+  else m = "La prédiction a échoué" + (e && e.message ? " : " + e.message : ".");
+  res.innerHTML = `<div class="box-err"><p class="msg">${esc(m)}</p><button type="button" class="main" id="b-retry">Réessayer</button></div>`;
+}
+
+async function predire(forcer) {
+  const text = fullText();
+  if (ctl) ctl.abort();
+  if (!forcer && memo.has(text)) { res.classList.remove('on'); afficher(memo.get(text)); return; }
+  const moi = ctl = new AbortController();
+  attente();
+  try {
+    const rep = await fetch('/api/predire', {
+      method: 'POST', signal: moi.signal,
+      headers: {'content-type': 'application/json', 'x-code-acces': code},
+      body: JSON.stringify({texte: text})
+    });
+    let data = {};
+    try { data = await rep.json(); } catch {}
+    if (moi !== ctl) return;
+    if (!rep.ok) {
+      const e = new Error(data.erreur || ('Le relais a répondu ' + rep.status + '.'));
+      e.code = rep.status === 401 ? 'code' : rep.status === 429 ? 'rate_limited' : 'serveur';
+      throw e;
+    }
+    const out = lire(data.texte);
+    memo.set(text, out);
+    afficher(out);
+  } catch (e) {
+    if (moi !== ctl || moi.signal.aborted) return;
+    erreur(e);
+  }
+}
+
+form.addEventListener('submit', ev => {
+  ev.preventDefault();
+  const t = saisie.value.replace(/\s+/g, ' ').trim();
+  if (!t) { hint.textContent = 'Écrivez au moins un mot.'; hint.hidden = false; saisie.focus(); return; }
+  if (!code) {
+    const c = codeIn.value.trim();
+    if (!c) { hint.textContent = "Saisissez le code d'accès."; hint.hidden = false; codeIn.focus(); return; }
+    garderCode(c); codeZone.hidden = true;
+  }
+  hint.hidden = true;
+  start = base = t; toks = [];
+  form.hidden = true; vue.hidden = false;
+  renderPhrase(false); predire(false);
+});
+saisie.addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); form.requestSubmit(); }
+});
+res.addEventListener('click', ev => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  if (b.id === 'b-retry') { predire(true); return; }
+  if (b.id === 'b-code') { const c = $('code2').value.trim(); if (c) { garderCode(c); predire(true); } return; }
+  if (b.dataset.i == null || !current) return;
+  toks.push(current.list[Number(b.dataset.i)].mot);
+  renderPhrase(true); predire(false);
+});
+res.addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && ev.target.id === 'code2') { ev.preventDefault(); $('b-code').click(); }
+});
+bUndo.addEventListener('click', () => {
+  if (toks.length) toks.pop();
+  else { const m = base.match(/^(.*\S)\s+\S+$/); if (!m) return; base = m[1]; }
+  renderPhrase(false); predire(false);
+});
+bReset.addEventListener('click', () => { base = start; toks = []; renderPhrase(false); predire(false); });
+bEdit.addEventListener('click', () => {
+  if (ctl) ctl.abort(); ctl = null;
+  saisie.value = fullText();
+  vue.hidden = true; form.hidden = false; hint.hidden = true;
+  saisie.focus(); saisie.setSelectionRange(saisie.value.length, saisie.value.length);
+});
+}
+</script>
+</body>
+</html>

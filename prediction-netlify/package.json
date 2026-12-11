@@ -1,0 +1,11 @@
+{
+  "name": "prediction-mot-suivant",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "latest"
+  },
+  "devDependencies": {
+    "@netlify/functions": "latest"
+  }
+}

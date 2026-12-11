@@ -1,0 +1,4 @@
+node_modules/
+.netlify/
+desktop.ini
+Thumbs.db
